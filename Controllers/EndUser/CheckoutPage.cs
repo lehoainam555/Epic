@@ -1,5 +1,5 @@
-﻿using Application.Interfaces;
-using Application.Services;
+﻿using Application.Common;
+using Application.Interfaces;
 using Domain.Entities;
 using EpicGameWebAppStore.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -35,121 +35,90 @@ public class CheckoutPage : _BaseController
     }
 
 	[HttpGet("CurrentCartList")]
-	public async Task<ActionResult<Cart>> GetCurrentCartList()
+	public async Task<ActionResult<ApiResponse<Cart>>> GetCurrentCartList()
 	{
 		var carts = await _cartService.GetActiveCartByAccountId(GetCurrentDetailAccount().AccountId);
 		if (carts == null)
 		{
-			return NotFound(new
-			{
-				success = false,
-				message = "This Account don't have a current active cart"
-			});
+			return NotFound(ApiResponse<Cart>.NotFound("No active cart found for this account"));
 		}
-		return Ok(carts);
+		return Ok(ApiResponse<Cart>.Ok(carts, "Active cart retrieved successfully"));
 	}
 
 	[HttpPost("CompleteCheckout")]
-	public async Task<ActionResult> CompleteCheckout(int cartId, int paymentMethodId)
+	public async Task<ActionResult<ApiResponse<object>>> CompleteCheckout(int cartId, int paymentMethodId)
 	{
 		var cart = await _cartService.GetCartsByAccountId(GetCurrentDetailAccount().AccountId);
 		var activeCart = cart.FirstOrDefault(c => c.CartStatus == "Active");
+		
 		if (activeCart == null)
-			return NotFound(new { success = false, message = "Cart not found" });
+			return NotFound(ApiResponse<object>.NotFound("No active cart found"));
 
-		if (activeCart.AccountId != GetCurrentDetailAccount().AccountId) // Just in case someone tries to access other's cart
-			return Unauthorized(new { success = false, message = "Unauthorized access to cart" });
+		if (activeCart.AccountId != GetCurrentDetailAccount().AccountId)
+			return Unauthorized(ApiResponse<object>.Unauthorized("You don't have access to this cart"));
 
 		await _cartService.CompleteCheckout(cartId, paymentMethodId);
-		return Ok(new { success = true, message = "Checkout completed successfully" });
+		return Ok(ApiResponse<object>.Ok("Checkout completed successfully"));
 	}
 
 	[HttpDelete("RemoveCartItem/{cartDetailId}")]
-	public async Task<ActionResult> RemoveCartItem(int cartDetailId)
+	public async Task<ActionResult<ApiResponse<object>>> RemoveCartItem(int cartDetailId)
 	{
-
 		var cartDetail = await _cartdetailService.GetCartDetailById(cartDetailId);
 		if (cartDetail == null)
-			return NotFound(new { success = false, message = "Cart item not found" });
+			return NotFound(ApiResponse<object>.NotFound("Cart item not found"));
 
 		var cart = await _cartService.GetCartById(cartDetail.CartId);
-		if (cart.AccountId != GetCurrentDetailAccount().AccountId)
-			return Unauthorized(new { success = false, message = "Unauthorized access to cart" });
+		if (cart?.AccountId != GetCurrentDetailAccount().AccountId)
+			return Unauthorized(ApiResponse<object>.Unauthorized("You don't have access to this cart"));
 
 		await _cartdetailService.DeleteCartDetail(cartDetailId);
-		return Ok(new { success = true, message = "Item removed from cart successfully" });
+		return Ok(ApiResponse<object>.Ok("Item removed from cart successfully"));
 	}
 
 	[HttpPut("UpdateCartItem/{cartDetailId}")]
-	public async Task<ActionResult> UpdateCartItem(int cartDetailId, [FromBody] Cartdetail cartDetail)
+	public async Task<ActionResult<ApiResponse<object>>> UpdateCartItem(int cartDetailId, [FromBody] Cartdetail cartDetail)
 	{
 		var cartDetailToUpdate = await _cartdetailService.GetCartDetailById(cartDetailId);
 		if (cartDetailToUpdate == null)
-			return NotFound(new { success = false, message = "Cart item not found" });
+			return NotFound(ApiResponse<object>.NotFound("Cart item not found"));
 		
 		var cart = await _cartService.GetCartById(cartDetailToUpdate.CartId);
-		if (cart.AccountId != GetCurrentDetailAccount().AccountId) // Just in case
-			return Unauthorized(new { success = false, message = "Unauthorized access to cart" });
+		if (cart?.AccountId != GetCurrentDetailAccount().AccountId)
+			return Unauthorized(ApiResponse<object>.Unauthorized("You don't have access to this cart"));
 		
 		cartDetailToUpdate.Price = cartDetail.Price;
 		cartDetailToUpdate.Discount = cartDetail.Discount;
 		
 		await _cartdetailService.UpdateCartDetail(cartDetailToUpdate);
-		return Ok(new { success = true, message = "Item updated successfully" });
+		return Ok(ApiResponse<object>.Ok("Item updated successfully"));
 	}
 
     [HttpPost("AddAccountGame")]
-    public async Task<ActionResult<AccountGameFormModel>> AddAccountGame([FromBody] AccountGameFormModel accountGameFormModel)
+    public async Task<ActionResult<ApiResponse<AccountGame>>> AddAccountGame([FromBody] AccountGameFormModel accountGameFormModel)
     {
         if (!ModelState.IsValid)
         {
-            return BadRequest(new
-            {
-                success = false,
-                errors = ModelState.Values
-                    .SelectMany(v => v.Errors)
-                    .Select(e => e.ErrorMessage)
-            });
+            return BadRequest(ApiResponse<AccountGame>.Fail("Validation failed",
+                ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList()));
         }
 
-        // Retrieve both Account, Game and AccountGame data
         var checkAccount = await _accountService.GetAccountById(accountGameFormModel.AccountId);
         var checkGame = await _gameService.GetGameById(accountGameFormModel.GameId);
 
-        // Check if both Account and game exist 
         if (checkAccount == null)
-        {
-            return BadRequest(new
-            {
-                success = false,
-                message = "Account is not found!"
-            });
-        }
+            return NotFound(ApiResponse<AccountGame>.NotFound("Account not found"));
 
         if (checkGame == null)
+            return NotFound(ApiResponse<AccountGame>.NotFound("Game not found"));
+
+        // Check if account already owns this game
+        var existingGames = await _accountGameService.GetAccountGameByAccountId(accountGameFormModel.AccountId);
+        if (existingGames.Any(g => g.GameId == checkGame.GameId))
         {
-            return BadRequest(new
-            {
-                success = false,
-                message = "Game is not found!"
-            });
+            return BadRequest(ApiResponse<AccountGame>.Fail("Account already owns this game"));
         }
 
-        // Check if that Account already has that game
-        var checkAccountGame = (await _accountGameService.GetAccountGameByAccountId(accountGameFormModel.AccountId))
-            .Where(g => g.GameId == checkGame.GameId);
-
-        if (checkAccountGame.Any())
-        {
-            return BadRequest(new
-            {
-                success = false,
-                message = "That Account already has that Game."
-            });
-        }
-
-
-        // Create new Account Game
         var accountGame = new AccountGame
         {
             AccountId = checkAccount.AccountId,
@@ -158,14 +127,7 @@ public class CheckoutPage : _BaseController
         };
 
         await _accountGameService.AddAccountGame(accountGame);
-        return Ok(new
-        {
-            success = true,
-            message = "Successfully added AccountGame",
-            data = accountGame,
-        });
-
+        return Ok(ApiResponse<AccountGame>.Ok(accountGame, "Game added to account successfully"));
     }
-
 }
 

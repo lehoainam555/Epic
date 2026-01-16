@@ -1,14 +1,13 @@
+using Application.Common;
 using Application.Interfaces;
-using Application.Services;
 using Domain.Entities;
 using EpicGameWebAppStore.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Rendering;
 
 namespace EpicGameWebAppStore.Controllers;
 
-//[Authorize(Roles = "Admin, Moderator")]
+[Authorize(Roles = "Admin, Moderator")]
 [Route("[controller]")]
 [ApiController]
 public class GameController : _BaseController

@@ -1,0 +1,21 @@
+.card_component {
+  width: 300px;
+  margin-left: 70px;
+  background-color: white;
+}
+
+.vertical {
+  padding: 0px;
+}
+
+.table_recentorder {
+  background-color: white;
+}
+
+.ant-space {
+  background-color: white;
+}
+
+.ant-card {
+  background-color: white;
+}

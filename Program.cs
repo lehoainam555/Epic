@@ -4,11 +4,14 @@ using Application.Services;
 using DataAccess.EpicGame;
 using Domain.Repository;
 using Infrastructure.Repository;
+using Infrastructure.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
+using Middleware;
 using Middleware.Auth;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,11 +19,45 @@ builder.Services.AddControllersWithViews();
 
 // Add connection into Database
 var connectionString = builder.Configuration.GetConnectionString("Default");
-if (string.IsNullOrEmpty(connectionString)) // This will check if the Default connection string
+if (string.IsNullOrEmpty(connectionString))
     throw new InvalidOperationException("Connection string 'Default' is not found.");
 
 builder.Services.AddDbContext<EpicGameDbContext>(options =>
     options.UseMySQL(connectionString));
+
+// == Redis Configuration ==
+var redisConnectionString = builder.Configuration.GetConnectionString("Redis");
+if (!string.IsNullOrEmpty(redisConnectionString))
+{
+    try
+    {
+        var redis = ConnectionMultiplexer.Connect(redisConnectionString);
+        builder.Services.AddSingleton<IConnectionMultiplexer>(redis);
+        builder.Services.AddSingleton<ICacheService, RedisCacheService>();
+        Console.WriteLine("✓ Redis connected successfully");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"⚠ Redis connection failed: {ex.Message}. Caching disabled.");
+        // Register a no-op cache service if Redis is unavailable
+        builder.Services.AddSingleton<ICacheService, NoCacheService>();
+    }
+}
+else
+{
+    builder.Services.AddSingleton<ICacheService, NoCacheService>();
+}
+
+// == Cloudinary Configuration ==
+builder.Services.AddSingleton<ICloudinaryService, CloudinaryService>();
+
+// Add Logging
+builder.Services.AddLogging(logging =>
+{
+    logging.ClearProviders();
+    logging.AddConsole();
+    logging.AddDebug();
+});
 
 
 // == Service registrations ==
@@ -117,6 +154,9 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var app = builder.Build();
+
+// Global Exception Handler - should be first in pipeline
+app.UseGlobalExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {

@@ -8,15 +8,16 @@ public interface IGameService
 {
     // == Basic CRUD Function ==
     Task<IEnumerable<Game>> GetAllGame();
+    Task<(IEnumerable<Game> Games, int TotalCount)> GetAllGamePaginated(int page = 1, int pageSize = 10);
     Task<Game> AddGame(Game game);
     Task<Game> UpdateGame(Game game);
     Task<Game> DeleteGame(int id);
 
 	// Search Game by Game ID
 	Task<Game> GetGameById(int id);
-    public Task<IEnumerable<Game>> GetTopTrendingGames(int count);
-
-    public Task<IEnumerable<Game>> GetTopNewReleases(int count);
+    Task<IEnumerable<Game>> GetTopTrendingGames(int count);
+    Task<IEnumerable<Game>> GetTopNewReleases(int count);
+    
     // Get Game By Publisher ID
     Task<IEnumerable<Game>> GetGameByPublisherId(int publisherId);
 
@@ -28,7 +29,6 @@ public interface IGameService
 
 	// Search By Publisher
 	Task<IEnumerable<Game>> GetGameByPublisher(string publisher);
-
 
     // Search By Rating
     Task<IEnumerable<Game>> GetGameByRating(int rating);

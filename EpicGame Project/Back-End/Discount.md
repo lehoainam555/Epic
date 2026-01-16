@@ -1,5 +1,0 @@
-- Basic CRUB Function
-	- [x] Create ✅ 2024-11-25
-	- [x] Read ✅ 2024-11-25
-	- [x] Update ✅ 2024-11-25
-	- [x] Delete ✅ 2024-11-25

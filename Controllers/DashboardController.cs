@@ -1,4 +1,5 @@
 ﻿using System.Runtime.CompilerServices;
+using Application.Common;
 using Application.Interfaces;
 using Application.Services;
 using Domain.Entities;
@@ -36,5 +37,40 @@ public class DashboardController : _BaseController
 
         _gameService = gameService;
         _cartService = cartService;
+    }
+    
+    /// <summary>
+    /// Migrate all plaintext passwords to hashed passwords (Admin only)
+    /// </summary>
+    [Authorize(Roles = "Admin")]
+    [HttpPost("MigratePasswords")]
+    public async Task<ActionResult<ApiResponse<object>>> MigratePasswords()
+    {
+        var migrationHelper = new PasswordMigrationHelper(_accountService);
+        var migratedCount = await migrationHelper.MigrateAllPasswords();
+        
+        return Ok(ApiResponse<object>.Ok(new { migratedCount }, $"Successfully migrated {migratedCount} passwords"));
+    }
+    
+    /// <summary>
+    /// Get dashboard statistics
+    /// </summary>
+    [HttpGet("Stats")]
+    public async Task<ActionResult<ApiResponse<object>>> GetStats()
+    {
+        var accounts = await _accountService.GetAllAccounts();
+        var games = await _gameService.GetAllGame();
+        var carts = await _cartService.GetAllCarts();
+        
+        var stats = new
+        {
+            totalAccounts = accounts.Count(),
+            totalGames = games.Count(),
+            totalCarts = carts.Count(),
+            completedOrders = carts.Count(c => c.CartStatus == "Completed"),
+            activeOrders = carts.Count(c => c.CartStatus == "Active")
+        };
+        
+        return Ok(ApiResponse<object>.Ok(stats, "Dashboard statistics retrieved"));
     }
 }

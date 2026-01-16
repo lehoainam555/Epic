@@ -1,1 +1,0 @@
-- [ ] Lỗi khi xóa game

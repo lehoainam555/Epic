@@ -1,4 +1,5 @@
 ﻿using System.Security.Claims;
+using Application.Common;
 using Application.Interfaces;
 using Domain.Entities;
 using EpicGameWebAppStore.Models;
@@ -27,151 +28,110 @@ public class AccountController : _BaseController
 	{
 		if (!ModelState.IsValid)
 		{
-			return BadRequest(ModelState);
+			return BadRequest(ApiResponse<Account>.Fail("Validation failed", 
+				ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList()));
 		}
 
+		// Hash password before saving
+		account.Password = PasswordHasher.HashPassword(account.Password);
 		var createdAccount = await _accountService.AddAccount(account);
-		return CreatedAtAction(nameof(GetAccountById), new { id = createdAccount.AccountId }, createdAccount);
+		return CreatedAtAction(nameof(GetAccountById), new { accountId = createdAccount.AccountId }, 
+			ApiResponse<Account>.Ok(createdAccount, "Account created successfully"));
 	}
 
 	// GET: Get all account
 	[HttpGet("GetAll")]
-	public async Task<ActionResult<IEnumerable<Account>>> GetAll()
+	public async Task<ActionResult<ApiResponse<IEnumerable<Account>>>> GetAll()
 	{
 		var accountList = await _accountService.GetAllAccounts();
-		return Ok(accountList);
+		return Ok(ApiResponse<IEnumerable<Account>>.Ok(accountList, "Accounts retrieved successfully"));
 	}
 
 	// GET: Get account by accountID
 	[HttpGet("GetById/{accountId}")]
-	public async Task<ActionResult<Account>> GetAccountById(int accountId)
+	public async Task<ActionResult<ApiResponse<Account>>> GetAccountById(int accountId)
 	{
-		// Get Account by accountId
 		var account = await _accountService.GetAccountById(accountId);
 
-		// Check if that account is valid
 		if (account == null)
 		{
-			return BadRequest(new
-			{
-				success = false,
-				message = "Request Account is not available"
-			});
+			return NotFound(ApiResponse<Account>.NotFound("Account not found"));
 		}
 
-		return Ok(new
-		{
-			success = true,
-			message = "Account Found",
-			account,
-		});
+		return Ok(ApiResponse<Account>.Ok(account, "Account found"));
 	}
 
 	// PUT: Update specific account base on accountID
 	[HttpPut("UpdateAccount/{accountId}")]
-	public async Task<ActionResult> UpdateAccount(int accountId, [FromBody] AccountFormModel accountFormModel)
+	public async Task<ActionResult<ApiResponse<Account>>> UpdateAccount(int accountId, [FromBody] AccountFormModel accountFormModel)
 	{
 		await CheckPermission("update");
 
-		// Get Account by accountId
 		var checkAccount = await _accountService.GetAccountById(accountId);
-		if (checkAccount == null) // if that account is empty
+		if (checkAccount == null)
 		{
-			return BadRequest(new
-			{
-				sucess = false,
-				message = "Requested Account do not existed!"
-			});
+			return NotFound(ApiResponse<Account>.NotFound("Account not found"));
 		}
 
-		// Check if the user input is valid
 		if (!ModelState.IsValid)
 		{
-			return BadRequest(new
-			{
-				success = false,
-				errors = ModelState.Values
-					.SelectMany(v => v.Errors)
-					.Select(e => e.ErrorMessage)
-			});
+			return BadRequest(ApiResponse<Account>.Fail("Validation failed",
+				ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList()));
 		}
 
-		// Check if username is already existed
+		// Check if username is already taken by another account
 		var checkUsername = await _accountService.GetAccountByUsername(accountFormModel.Username);
 		if (checkUsername != null && checkUsername.AccountId != accountId)
 		{
-			return BadRequest(new
-			{
-				success = false,
-				message = "Username is already existed"
-			});
+			return BadRequest(ApiResponse<Account>.Fail("Username is already taken"));
 		}
 
-		// Check if email is already existed
+		// Check if email is already taken by another account
 		var checkEmail = await _accountService.GetAccountByEmail(accountFormModel.Email);
 		if (checkEmail != null && checkEmail.AccountId != accountId)
 		{
-			return BadRequest(new
-			{
-				success = false,
-				message = "Email is already existed"
-			});
+			return BadRequest(ApiResponse<Account>.Fail("Email is already taken"));
 		}
 
-		// Check if that RoleId is exist
 		var checkRole = await _roleService.GetRoleById(accountFormModel.RoleId);
 		if (checkRole == null)
 		{
-			return NotFound(new
-			{
-				success = false,
-				message = "Role not found"
-			});
+			return NotFound(ApiResponse<Account>.NotFound("Role not found"));
 		}
 
-		// Create a new account
+		// Hash password if it was changed
+		var hashedPassword = accountFormModel.Password != checkAccount.Password 
+			? PasswordHasher.HashPassword(accountFormModel.Password) 
+			: checkAccount.Password;
+
 		var account = new Account
 		{
 			AccountId = accountId,
 			Username = accountFormModel.Username,
-			Password = accountFormModel.Password,
+			Password = hashedPassword,
 			Email = accountFormModel.Email,
 			RoleId = accountFormModel.RoleId,
-			Role = await _roleService.GetRoleById(accountFormModel.RoleId),
+			Role = checkRole,
 			IsActive = accountFormModel.IsActive,
-			CreatedOn = DateTime.UtcNow
+			CreatedOn = checkAccount.CreatedOn
 		};
 
 		await _accountService.UpdateAccount(account);
-		return Ok(new
-		{
-			success = true,
-			message = "Successfully Updated Account",
-			account
-		});
+		return Ok(ApiResponse<Account>.Ok(account, "Account updated successfully"));
 	}
-
 
 	// DELETE: Delete account base on accountID
 	[HttpDelete("DeleteAccount")]
-	public async Task<ActionResult> DeleteAccount([FromQuery] int accountId)
+	public async Task<ActionResult<ApiResponse<object>>> DeleteAccount([FromQuery] int accountId)
 	{
 		var account = await _accountService.GetAccountById(accountId);
 
 		if (account == null)
 		{
-			return BadRequest(new
-			{
-				success = false,
-				message = "Requested Account do not existed or already deleted"
-			});
+			return NotFound(ApiResponse<object>.NotFound("Account not found"));
 		}
 
 		await _accountService.DeleteAccount(accountId);
-		return Ok(new
-		{
-			success = true,
-			message = "Successfully Deleted Account"
-		});
+		return Ok(ApiResponse<object>.Ok("Account deleted successfully"));
 	}
 }

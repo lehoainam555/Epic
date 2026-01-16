@@ -46,8 +46,15 @@ public partial class EpicGameDbContext : DbContext
 	public virtual DbSet<Role> Roles { get; set; }
 
 	protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-#warning To protect potentially sensitive information in your connection string, you should move it out of source code. You can avoid scaffolding the connection string by using the Name= syntax to read it from configuration - see https: //go.microsoft.com/fwlink/?linkid=2131148. For more guidance on storing connection strings, see https://go.microsoft.com/fwlink/?LinkId=723263.
-		=> optionsBuilder.UseMySQL("Server=localhost;User=root;Password=root;Database=epicgamewebapp");
+	{
+		// Connection string is configured in Program.cs via DI
+		// This method is only used for design-time tools (migrations)
+		if (!optionsBuilder.IsConfigured)
+		{
+			// Fallback for design-time tools only - not used at runtime
+			optionsBuilder.UseMySQL("Server=localhost;User=root;Password=root;Database=epicgamewebapp");
+		}
+	}
 
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{

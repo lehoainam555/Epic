@@ -1,4 +1,5 @@
-﻿using Application.Interfaces;
+﻿using Application.Common;
+using Application.Interfaces;
 using Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -35,15 +36,19 @@ public class ProfileUser : _BaseController
 	}
 
     [HttpGet("GetProfile")]
-    public async Task<ActionResult<Account>> GetProfile()
+    public async Task<ActionResult<ApiResponse<Account>>> GetProfile()
     {
         var currentAccount = GetCurrentDetailAccount();
         var profile = await _accountService.GetAccountById(currentAccount.AccountId);
-        return Ok(new { success = true, data = profile });
+        
+        if (profile == null)
+            return NotFound(ApiResponse<Account>.NotFound("Profile not found"));
+            
+        return Ok(ApiResponse<Account>.Ok(profile, "Profile retrieved successfully"));
     }
 
     [HttpGet("GetCartList")]
-    public async Task<ActionResult> GetCartList()
+    public async Task<ActionResult<ApiResponse<object>>> GetCartList()
     {
         var currentAccount = GetCurrentDetailAccount();
         var carts = await _cartService.GetCartsByAccountId(currentAccount.AccountId);
@@ -57,16 +62,16 @@ public class ProfileUser : _BaseController
                 cartId = c.CartId,
                 cartStatus = c.CartStatus,
                 paymentMethodId = c.PaymentMethodId,
-                paymentMethod = c.PaymentMethod.Name,
-                createdAt = c.CreatedOn?.ToString("yyyy-MM-dd HH:mm:ss") ?? "N/A",// Nếu null, trả về "N/A"
+                paymentMethod = c.PaymentMethod?.Name ?? "N/A",
+                createdAt = c.CreatedOn?.ToString("yyyy-MM-dd HH:mm:ss") ?? "N/A",
                 total = c.TotalAmount,
                 cartDetails = c.Cartdetails.Select(cd => new
                 {
                     cartDetailId = cd.CartDetailId,
                     cartDetail = new
                     {
-                        gameId = cd.Game.GameId,
-                        title = cd.Game.Title,
+                        gameId = cd.Game?.GameId ?? 0,
+                        title = cd.Game?.Title ?? "Unknown",
                         price = cd.Price,
                         discount = cd.Discount
                     }
@@ -74,57 +79,68 @@ public class ProfileUser : _BaseController
             }).ToList()
         };
 
-        return Ok(new { success = true, data = formattedResponse });
+        return Ok(ApiResponse<object>.Ok(formattedResponse, "Cart list retrieved successfully"));
     }
 
-
-
-
     [HttpPut("UpdateProfile")]
-    public async Task<ActionResult<Account>> UpdateProfile([FromBody] Account updatedAccount)
+    public async Task<ActionResult<ApiResponse<Account>>> UpdateProfile([FromBody] Account updatedAccount)
     {
         var currentAccount = GetCurrentDetailAccount();
-        updatedAccount.AccountId = currentAccount.AccountId; // Ensure we update the correct account
+        updatedAccount.AccountId = currentAccount.AccountId;
+        
+        // Hash password if changed
+        var existingAccount = await _accountService.GetAccountById(currentAccount.AccountId);
+        if (existingAccount != null && updatedAccount.Password != existingAccount.Password)
+        {
+            updatedAccount.Password = PasswordHasher.HashPassword(updatedAccount.Password);
+        }
         
         var result = await _accountService.UpdateAccount(updatedAccount);
-        return Ok(new { success = true, data = result });
+        return Ok(ApiResponse<Account>.Ok(result, "Profile updated successfully"));
     }
 
     [HttpGet("GetPurchaseHistory")]
-    public async Task<ActionResult<IEnumerable<Cart>>> GetPurchaseHistory()
+    public async Task<ActionResult<ApiResponse<IEnumerable<Cart>>>> GetPurchaseHistory()
     {
         var currentAccount = GetCurrentDetailAccount();
         var purchaseHistory = await _cartService.GetCompleteCartByAccountId(currentAccount.AccountId);
-        return Ok(new { success = true, data = purchaseHistory });
+        return Ok(ApiResponse<IEnumerable<Cart>>.Ok(purchaseHistory, "Purchase history retrieved successfully"));
     }
 
     [HttpGet("GetOwnedGames")]
-    public async Task<ActionResult<IEnumerable<Game>>> GetOwnedGames()
+    public async Task<ActionResult<ApiResponse<IEnumerable<AccountGame>>>> GetOwnedGames()
     {
         var currentAccount = GetCurrentDetailAccount();
         var ownedGames = await _accountGameService.GetAccountGameByAccountId(currentAccount.AccountId);
-        return Ok(new { success = true, data = ownedGames });
+        return Ok(ApiResponse<IEnumerable<AccountGame>>.Ok(ownedGames, "Owned games retrieved successfully"));
     }
 
     [HttpGet("GetActiveCart")]
-    public async Task<ActionResult<Cart>> GetActiveCart()
+    public async Task<ActionResult<ApiResponse<object>>> GetActiveCart()
     {
         var currentAccount = GetCurrentDetailAccount();
-        var activeCart = await _cartService.GetLatestCart(currentAccount.AccountId);
-        return Ok(new { success = true, data = activeCart });
+        var (activeCart, message) = await _cartService.GetLatestCart(currentAccount.AccountId);
+        
+        if (activeCart == null)
+            return NotFound(ApiResponse<object>.NotFound(message));
+            
+        return Ok(ApiResponse<object>.Ok(activeCart, "Active cart retrieved successfully"));
     }
 
     [HttpGet("GetCartDetails/{cartId}")]
-    public async Task<ActionResult<IEnumerable<Cart>>> GetCartDetails(int cartId)
+    public async Task<ActionResult<ApiResponse<Cart>>> GetCartDetails(int cartId)
     {
         var currentAccount = GetCurrentDetailAccount();
         var cartDetails = await _cartService.GetCartById(cartId);
 
 		if (cartDetails == null)
-            return NotFound(new { success = false, message = "Cart not found or unauthorized" });
+            return NotFound(ApiResponse<Cart>.NotFound("Cart not found"));
+            
+        // Verify cart belongs to current user
+        if (cartDetails.AccountId != currentAccount.AccountId)
+            return Unauthorized(ApiResponse<Cart>.Unauthorized("You don't have access to this cart"));
 
-        return Ok(new { success = true, data = cartDetails });
+        return Ok(ApiResponse<Cart>.Ok(cartDetails, "Cart details retrieved successfully"));
     }
-
 }
 
